@@ -1,5 +1,6 @@
-import type { ApiCosts, LimitUsage, Thresholds } from "./backend";
-import { formatPercent, formatUsd, limitLabel } from "./format";
+import type { ApiCosts, LimitUsage, Provider, Thresholds } from "./backend";
+import { formatCost, formatPercent, limitLabel } from "./format";
+import { providerName } from "./providers";
 
 export interface Warning {
   /** Stays the same until the limit resets or the threshold changes. */
@@ -27,11 +28,16 @@ export function limitWarning(limit: LimitUsage, thresholds: Thresholds): Warning
   };
 }
 
-export function costWarning(costs: ApiCosts, thresholds: Thresholds): Warning | null {
-  const threshold = thresholds.monthlyCostUsd;
-  if (threshold === null || costs.totalUsd < threshold) return null;
+export function costWarning(
+  provider: Provider,
+  costs: ApiCosts,
+  thresholds: Thresholds,
+): Warning | null {
+  const threshold = thresholds.monthlyCosts[provider];
+  if (threshold === undefined || costs.totalCost < threshold) return null;
+  const spent = formatCost(costs.totalCost, costs.currency);
   return {
-    id: ["api-costs", costs.monthStart, threshold].join("|"),
-    message: `API-Kosten: ${formatUsd(costs.totalUsd)} in diesem Monat (Schwelle ${formatUsd(threshold)})`,
+    id: ["api-costs", provider, costs.monthStart, threshold].join("|"),
+    message: `API-Kosten, ${providerName(provider)}: ${spent} in diesem Monat (Schwelle ${formatCost(threshold, costs.currency)})`,
   };
 }

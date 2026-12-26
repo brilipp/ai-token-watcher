@@ -1,16 +1,15 @@
 use crate::{
     error::Error,
+    programs,
     transcripts::{self, TokenTotals},
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
-    env,
     path::{Path, PathBuf},
-    process::Stdio,
     time::Duration,
 };
-use tokio::{process::Command, time::timeout};
+use tokio::time::timeout;
 
 const CLAUDE_TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -97,8 +96,6 @@ pub async fn fetch_usage(configured_path: Option<String>) -> Result<Subscription
     })
 }
 
-/// Desktop apps don't inherit the shell's `PATH` on every platform, so the usual install
-/// locations are searched as well.
 fn find_claude(configured_path: Option<String>) -> Option<PathBuf> {
     if let Some(path) = configured_path {
         return Some(PathBuf::from(path)).filter(|path| path.is_file());
@@ -108,25 +105,13 @@ fn find_claude(configured_path: Option<String>) -> Option<PathBuf> {
     } else {
         &["claude"]
     };
-    let mut directories: Vec<PathBuf> = env::var_os("PATH")
-        .map(|path| env::split_paths(&path).collect())
-        .unwrap_or_default();
-    if let Some(home) = env::home_dir() {
-        directories.push(home.join(".local/bin"));
-    }
-    if cfg!(unix) {
-        directories.extend(["/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from));
-    }
-    directories
-        .iter()
-        .flat_map(|directory| names.iter().map(|name| directory.join(name)))
-        .find(|path| path.is_file())
+    programs::find(names, &[], &[])
 }
 
 /// `/usage` runs locally in Claude Code and uses no tokens. Claude Code makes the request with its
 /// own login, so this app never touches the subscription's credentials.
 async fn run_usage_command(claude_path: &Path) -> Result<String, Error> {
-    let mut command = Command::new(claude_path);
+    let mut command = programs::background_command(claude_path);
     command
         .args([
             "-p",
@@ -139,15 +124,7 @@ async fn run_usage_command(claude_path: &Path) -> Result<String, Error> {
         .args(["--settings", r#"{"disableAllHooks":true}"#])
         // With an API key set, Claude Code reports API usage instead of plan limits.
         .env_remove("ANTHROPIC_API_KEY")
-        .env_remove("ANTHROPIC_AUTH_TOKEN")
-        .current_dir(env::temp_dir())
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+        .env_remove("ANTHROPIC_AUTH_TOKEN");
 
     let output = timeout(CLAUDE_TIMEOUT, command.output())
         .await

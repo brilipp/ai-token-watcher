@@ -1,38 +1,46 @@
 import {
+  connectedProviders,
   describeError,
   fetchApiCosts,
   fetchSubscriptionUsage,
-  hasAdminKey,
   type ApiCosts,
   type LimitUsage,
+  type Provider,
   type Settings,
   type SubscriptionUsage,
 } from "./backend";
 import { byId, createElement, showStatus } from "./dom";
 import {
+  formatCost,
   formatDateTime,
   formatPercent,
   formatRemaining,
   formatTokens,
-  formatUsd,
   limitLabel,
 } from "./format";
 import { notifyOnce } from "./notifications";
+import { providers, type ProviderInfo } from "./providers";
 import { costWarning, limitWarning, type Warning } from "./warnings";
 
 const SUBSCRIPTION_INTERVAL_MS = 5 * 60_000;
 const API_INTERVAL_MS = 30 * 60_000;
 const COUNTDOWN_INTERVAL_MS = 30_000;
 
+interface ApiResult {
+  costs: ApiCosts | null;
+  fetchedAt: Date | null;
+  error: string | null;
+}
+
 let settings: Settings;
 let subscription: SubscriptionUsage | null = null;
-let costs: ApiCosts | null = null;
+const apiResults = new Map<Provider, ApiResult>();
 let timers: number[] = [];
 
 export function startDashboard(currentSettings: Settings) {
   settings = currentSettings;
   subscription = null;
-  costs = null;
+  apiResults.clear();
   render();
   void refreshAll();
   timers = [
@@ -68,22 +76,32 @@ async function refreshSubscription() {
 
 async function refreshCosts() {
   const status = byId("api-status");
-  if (!costs) showStatus(status, "Wird geladen …");
+  if (apiResults.size === 0) showStatus(status, "Wird geladen …");
   try {
-    if (!(await hasAdminKey())) {
-      costs = null;
-      showStatus(status, "Nicht eingerichtet. Einen Admin-Key hinterlegst du in den Einstellungen.");
-    } else {
-      costs = await fetchApiCosts();
-      showStatus(
-        status,
-        costs.refreshedAt
-          ? `Daten bis: ${formatDateTime(costs.refreshedAt)}`
-          : "Für diesen Monat liegen noch keine Daten vor.",
-      );
+    const connected = await connectedProviders();
+    for (const provider of apiResults.keys()) {
+      if (!connected.includes(provider)) apiResults.delete(provider);
     }
+    await Promise.all(connected.map(refreshProvider));
+    showStatus(
+      status,
+      connected.length > 0
+        ? ""
+        : "Nicht eingerichtet. Anbieter verbindest du in den Einstellungen.",
+    );
   } catch (error) {
     showStatus(status, describeError(error), true);
+  }
+  update();
+}
+
+async function refreshProvider(provider: Provider) {
+  try {
+    const costs = await fetchApiCosts(provider);
+    apiResults.set(provider, { costs, fetchedAt: new Date(), error: null });
+  } catch (error) {
+    const previous = apiResults.get(provider) ?? { costs: null, fetchedAt: null };
+    apiResults.set(provider, { ...previous, error: describeError(error) });
   }
   update();
 }
@@ -97,7 +115,9 @@ function currentWarnings(): Warning[] {
   const limits = subscription?.limits ?? [];
   return [
     ...limits.map((limit) => limitWarning(limit, settings.thresholds)),
-    costs && costWarning(costs, settings.thresholds),
+    ...[...apiResults].map(
+      ([provider, { costs }]) => costs && costWarning(provider, costs, settings.thresholds),
+    ),
   ].filter((warning) => warning !== null);
 }
 
@@ -106,7 +126,7 @@ function render() {
     ...currentWarnings().map(({ message }) => createElement("li", { textContent: message })),
   );
   byId("limits").replaceChildren(...(subscription?.limits ?? []).map(renderLimit));
-  byId("api-costs").replaceChildren(...(costs ? renderCosts(costs) : []));
+  byId("api-costs").replaceChildren(...providers.flatMap(renderProvider));
 }
 
 function renderLimit(limit: LimitUsage): HTMLElement {
@@ -145,19 +165,41 @@ function renderLimit(limit: LimitUsage): HTMLElement {
   ]);
 }
 
-function renderCosts({ totalUsd, totalTokens, models }: ApiCosts): HTMLElement[] {
+function renderProvider({ id, name }: ProviderInfo): HTMLElement[] {
+  const result = apiResults.get(id);
+  if (!result) return [];
+  const status = createElement("p", { className: "status" });
+  showStatus(status, result.error ?? describeAge(result), result.error !== null);
   return [
-    renderCostRow("Laufender Monat (UTC)", totalTokens, totalUsd, "row total"),
-    ...models.map(({ model, tokens, costUsd }) =>
-      renderCostRow(model ?? "Ohne Modell", tokens, costUsd, "row"),
+    createElement("article", { id: `${id}-costs` }, [
+      createElement("h3", { textContent: name }),
+      status,
+      ...(result.costs ? renderCosts(result.costs) : []),
+    ]),
+  ];
+}
+
+function describeAge({ costs, fetchedAt }: ApiResult): string {
+  if (costs?.refreshedAt) return `Daten bis: ${formatDateTime(costs.refreshedAt)}`;
+  return fetchedAt ? `Abgerufen: ${formatDateTime(fetchedAt)}` : "";
+}
+
+function renderCosts({ totalCost, totalTokens, currency, models }: ApiCosts): HTMLElement[] {
+  return [
+    renderCostRow("Laufender Monat (UTC)", totalTokens, formatCost(totalCost, currency), "row total"),
+    ...models.map(({ model, tokens, cost }) =>
+      renderCostRow(model ?? "Ohne Modell", tokens, formatCost(cost, currency), "row"),
     ),
   ];
 }
 
-function renderCostRow(label: string, tokens: number, costUsd: number, className: string) {
+function renderCostRow(label: string, tokens: number | null, cost: string, className: string) {
   return createElement("div", { className }, [
     createElement("span", { textContent: label }),
-    createElement("span", { className: "hint", textContent: `${formatTokens(tokens)} Tokens` }),
-    createElement("strong", { textContent: formatUsd(costUsd) }),
+    createElement("span", {
+      className: "hint",
+      textContent: tokens === null ? "" : `${formatTokens(tokens)} Tokens`,
+    }),
+    createElement("strong", { textContent: cost }),
   ]);
 }

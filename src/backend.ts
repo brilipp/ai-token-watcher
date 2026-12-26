@@ -1,9 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export type Provider = "anthropic" | "openAi" | "gemini" | "mistral" | "xai";
+
 export interface Thresholds {
   sessionPercent: number | null;
   weeklyPercent: number | null;
-  monthlyCostUsd: number | null;
+  /** In the currency the provider bills in. */
+  monthlyCosts: Partial<Record<Provider, number>>;
 }
 
 export interface Settings {
@@ -36,9 +39,11 @@ export interface SubscriptionUsage {
 export interface ApiCosts {
   monthStart: string;
   refreshedAt: string | null;
-  totalUsd: number;
-  totalTokens: number;
-  models: { model: string | null; costUsd: number; tokens: number }[];
+  currency: string;
+  totalCost: number;
+  /** `null` if the provider only reports costs. */
+  totalTokens: number | null;
+  models: { model: string | null; cost: number; tokens: number }[];
 }
 
 interface BackendError {
@@ -52,8 +57,15 @@ const errorMessages = {
   claudeTimedOut: "Claude Code hat nicht rechtzeitig geantwortet.",
   planLimitsUnavailable:
     "Claude Code liefert gerade keine Abo-Limits. Prüfe, ob du dort mit deinem Abo angemeldet bist, oder versuch es später noch einmal.",
-  adminKeyMissing: "Es ist kein Admin-Key hinterlegt.",
-  adminKeyRejected: "Anthropic hat den Key abgelehnt. Es muss ein Admin-Key sein.",
+  keyMissing: "Es ist kein Key hinterlegt.",
+  keyRejected:
+    "Der Anbieter hat den Key abgelehnt. Prüfe, ob es die richtige Art von Key ist und ob er die nötigen Rechte hat.",
+  gcloudNotFound: "Die Google Cloud CLI (gcloud) wurde nicht gefunden.",
+  gcloudFailed:
+    "Die Google Cloud CLI hat keinen Zugang geliefert. Melde dich im Terminal mit „gcloud auth login“ an.",
+  billingTableInvalid: "Der Tabellenname muss die Form projekt.dataset.tabelle haben.",
+  billingTableInaccessible:
+    "Die Tabelle wurde nicht gefunden, oder dein Google-Konto darf sie nicht abfragen.",
   apiFailed: "Die API-Kosten konnten nicht geladen werden.",
   keychainFailed: "Der Schlüsselbund ist nicht verfügbar.",
   settingsFailed: "Die Einstellungen konnten nicht gelesen oder gespeichert werden.",
@@ -71,7 +83,10 @@ export const loadSettings = () => invoke<Settings>("load_settings");
 export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
 export const fetchSubscriptionUsage = (claudePath: string | null) =>
   invoke<SubscriptionUsage>("fetch_subscription_usage", { claudePath });
-export const hasAdminKey = () => invoke<boolean>("has_admin_key");
-export const saveAdminKey = (key: string) => invoke<void>("save_admin_key", { key });
-export const deleteAdminKey = () => invoke<void>("delete_admin_key");
-export const fetchApiCosts = () => invoke<ApiCosts>("fetch_api_costs");
+export const connectedProviders = () => invoke<Provider[]>("connected_providers");
+export const connectProvider = (provider: Provider, credential: string) =>
+  invoke<void>("connect_provider", { provider, credential });
+export const disconnectProvider = (provider: Provider) =>
+  invoke<void>("disconnect_provider", { provider });
+export const fetchApiCosts = (provider: Provider) =>
+  invoke<ApiCosts>("fetch_api_costs", { provider });

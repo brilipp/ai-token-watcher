@@ -16,7 +16,7 @@
       </header>
       <ul id="warnings" role="alert"></ul>
       <section>
-        <h2>Abo</h2>
+        <h2>Claude-Abo</h2>
         <p id="subscription-status" class="status"></p>
         <div id="limits"></div>
       </section>
@@ -35,15 +35,15 @@
           <p>AI Token Watcher zeigt dir an einer Stelle:</p>
           <ul>
             <li><strong>Abo:</strong> wie viel Prozent deiner Claude-Limits verbraucht sind und wann sie zurückgesetzt werden</li>
-            <li><strong>API:</strong> Tokens und Kosten des laufenden Monats</li>
+            <li><strong>API:</strong> Kosten und Tokens des laufenden Monats bei Claude, OpenAI, Gemini, Mistral und Grok</li>
           </ul>
           <p>Die Einrichtung dauert nur kurz. Du kannst später alles über „Einstellungen“ ändern.</p>
-          <p class="hint">Alle Daten bleiben auf diesem Computer. Die App fragt nur Claude Code und die Anthropic-API ab.</p>
+          <p class="hint">Alle Daten bleiben auf diesem Computer. Die App fragt nur Claude Code und die Anbieter ab, die du verbindest.</p>
         </section>
 
         <section data-step>
-          <h1>Abo verbinden</h1>
-          <p>Die App fragt dein installiertes Claude Code nach den Limits. Du musst dich hier nicht anmelden, und die Abfrage verbraucht keine Tokens.</p>
+          <h1>Claude-Abo verbinden</h1>
+          <p>Die App fragt dein installiertes Claude Code nach den Limits. Nutzt du kein Claude-Abo, geh einfach weiter. Du musst dich hier nicht anmelden, und die Abfrage verbraucht keine Tokens.</p>
           <p id="claude-status" class="status"></p>
           <button id="check-claude" type="button">Erneut prüfen</button>
           <details>
@@ -60,24 +60,10 @@
 
         <section data-step>
           <h1>API-Kosten verbinden</h1>
-          <p>Dafür brauchst du einen <strong>Admin-Key</strong>. Ein normaler API-Key funktioniert nicht. Nutzt du die API nicht, geh einfach weiter.</p>
-          <ol>
-            <li>Richte in der Console eine Organisation ein, falls du noch keine hast.
-              <button class="link" type="button" data-url="https://platform.claude.com/settings/organization">Organisation öffnen</button></li>
-            <li>Erstelle dort einen Admin-Key. Er beginnt mit <code>sk-ant-admin</code>.
-              <button class="link" type="button" data-url="https://platform.claude.com/docs/en/manage-claude/admin-api-keys">Anleitung öffnen</button></li>
-            <li>Füge ihn hier ein.</li>
-          </ol>
-          <label>
-            Admin-Key
-            <input id="admin-key" type="password" autocomplete="off" />
-          </label>
-          <div class="actions">
-            <button id="save-admin-key" type="button">Prüfen und speichern</button>
-            <button id="delete-admin-key" type="button">Key entfernen</button>
-          </div>
-          <p id="admin-key-status" class="status"></p>
-          <p class="hint">Der Key liegt im Schlüsselbund deines Betriebssystems. Er hat weitreichende Rechte über deine Organisation, gib ihn also nicht weiter.</p>
+          <p>Klappe die Anbieter auf, deren API du nutzt. Du kannst mehrere verbinden oder einfach weitergehen.</p>
+          <p id="providers-status" class="status"></p>
+          <div id="providers"></div>
+          <p class="hint">Die Keys liegen im Schlüsselbund deines Betriebssystems und gehen nur an den jeweiligen Anbieter. Manche haben weitreichende Rechte über deine Organisation, gib sie also nicht weiter.</p>
         </section>
 
         <section data-step>
@@ -91,11 +77,8 @@
             Abo, Woche (Prozent)
             <input id="weekly-threshold" type="number" min="1" max="100" step="any" />
           </label>
-          <label>
-            API-Kosten pro Monat (US-Dollar)
-            <input id="cost-threshold" type="number" min="0.01" step="any" />
-          </label>
-          <p class="hint">API-Kosten kommen meist innerhalb von 4, spätestens nach 24 Stunden an. Die Warnung ersetzt deshalb kein Ausgabenlimit in der Console.</p>
+          <div id="cost-thresholds"></div>
+          <p class="hint">API-Kosten kommen je nach Anbieter erst nach Stunden an, bei Google auch später. Die Warnung ersetzt deshalb kein Ausgabenlimit beim Anbieter.</p>
         </section>
 
         <p id="wizard-error" class="status error"></p>

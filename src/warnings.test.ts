@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ApiCosts, LimitUsage } from "./backend";
 import { costWarning, limitWarning } from "./warnings";
 
-const thresholds = { sessionPercent: 80, weeklyPercent: null, monthlyCostUsd: 50 };
+const thresholds = { sessionPercent: 80, weeklyPercent: null, monthlyCosts: { openAi: 50 } };
 const session: LimitUsage = {
   kind: "session",
   group: "session",
@@ -14,7 +14,8 @@ const session: LimitUsage = {
 const costs: ApiCosts = {
   monthStart: "2026-12-01T00:00:00Z",
   refreshedAt: null,
-  totalUsd: 49.99,
+  currency: "EUR",
+  totalCost: 49.99,
   totalTokens: 0,
   models: [],
 };
@@ -40,7 +41,11 @@ describe("limitWarning", () => {
 
 describe("costWarning", () => {
   it("warns once the monthly amount is reached", () => {
-    expect(costWarning(costs, thresholds)).toBeNull();
-    expect(costWarning({ ...costs, totalUsd: 50 }, thresholds)).not.toBeNull();
+    expect(costWarning("openAi", costs, thresholds)).toBeNull();
+    expect(costWarning("openAi", { ...costs, totalCost: 50 }, thresholds)?.message).toContain("€");
+  });
+
+  it("applies each threshold only to its provider", () => {
+    expect(costWarning("xai", { ...costs, totalCost: 999 }, thresholds)).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
-use crate::error::Error;
+use crate::{api_costs::Provider, error::Error};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -20,7 +21,11 @@ pub struct Settings {
 struct Thresholds {
     session_percent: Option<f64>,
     weekly_percent: Option<f64>,
-    monthly_cost_usd: Option<f64>,
+    /// In the currency the provider bills in.
+    monthly_costs: BTreeMap<Provider, f64>,
+    /// Written by versions that only supported Anthropic.
+    #[serde(rename = "monthlyCostUsd", skip_serializing)]
+    legacy_anthropic_cost: Option<f64>,
 }
 
 impl Default for Thresholds {
@@ -28,17 +33,26 @@ impl Default for Thresholds {
         Self {
             session_percent: Some(80.0),
             weekly_percent: Some(80.0),
-            monthly_cost_usd: None,
+            monthly_costs: BTreeMap::new(),
+            legacy_anthropic_cost: None,
         }
     }
 }
 
 pub fn load(path: &Path) -> Result<Settings, Error> {
-    match fs::read(path) {
-        Ok(content) => serde_json::from_slice(&content).map_err(settings_error),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Settings::default()),
-        Err(error) => Err(settings_error(error)),
+    let mut settings: Settings = match fs::read(path) {
+        Ok(content) => serde_json::from_slice(&content).map_err(settings_error)?,
+        Err(error) if error.kind() == ErrorKind::NotFound => Settings::default(),
+        Err(error) => return Err(settings_error(error)),
+    };
+    let thresholds = &mut settings.thresholds;
+    if let Some(cost) = thresholds.legacy_anthropic_cost.take() {
+        thresholds
+            .monthly_costs
+            .entry(Provider::Anthropic)
+            .or_insert(cost);
     }
+    Ok(settings)
 }
 
 pub fn save(path: &Path, settings: &Settings) -> Result<(), Error> {
@@ -82,13 +96,31 @@ mod tests {
             thresholds: Thresholds {
                 session_percent: None,
                 weekly_percent: Some(60.0),
-                monthly_cost_usd: Some(25.5),
+                monthly_costs: BTreeMap::from([
+                    (Provider::Anthropic, 25.5),
+                    (Provider::OpenAi, 10.0),
+                ]),
+                legacy_anthropic_cost: None,
             },
         };
 
         save(&path, &settings).unwrap();
 
         assert_eq!(load(&path).unwrap(), settings);
+    }
+
+    #[test]
+    fn keeps_the_cost_threshold_of_older_versions() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        fs::write(&path, r#"{"thresholds":{"monthlyCostUsd":10}}"#).unwrap();
+
+        let settings = load(&path).unwrap();
+
+        assert_eq!(
+            settings.thresholds.monthly_costs,
+            BTreeMap::from([(Provider::Anthropic, 10.0)])
+        );
     }
 
     #[test]

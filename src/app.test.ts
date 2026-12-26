@@ -2,7 +2,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import indexHtml from "../index.html?raw";
-import type { ApiCosts, Settings, SubscriptionUsage } from "./backend";
+import type { ApiCosts, Provider, Settings, SubscriptionUsage } from "./backend";
 import { byId } from "./dom";
 
 const usage: SubscriptionUsage = {
@@ -21,18 +21,20 @@ const usage: SubscriptionUsage = {
 const costs: ApiCosts = {
   monthStart: "2026-12-01T00:00:00Z",
   refreshedAt: "2026-12-25T08:00:00Z",
-  totalUsd: 12,
+  currency: "USD",
+  totalCost: 12,
   totalTokens: 5000,
-  models: [{ model: "claude-opus-5-6", costUsd: 12, tokens: 5000 }],
+  models: [{ model: "claude-opus-5-6", cost: 12, tokens: 5000 }],
 };
 const configured: Settings = {
   setupCompleted: true,
   claudePath: null,
-  thresholds: { sessionPercent: 80, weeklyPercent: 80, monthlyCostUsd: 10 },
+  thresholds: { sessionPercent: 80, weeklyPercent: 80, monthlyCosts: { anthropic: 10 } },
 };
 
 let settings: Settings;
-let storedKey: string | null;
+let stored: Map<Provider, string>;
+let failingProvider: Provider | null;
 let respondToUsage: () => SubscriptionUsage;
 const notifications: string[] = [];
 
@@ -45,13 +47,18 @@ class FakeNotification {
 
 beforeEach(() => {
   settings = structuredClone(configured);
-  storedKey = null;
+  stored = new Map();
+  failingProvider = null;
   respondToUsage = () => usage;
   notifications.length = 0;
   localStorage.clear();
   vi.stubGlobal("Notification", FakeNotification);
   mockIPC((command, payload) => {
-    const input = payload as { settings: Settings; key: string };
+    const input = payload as {
+      settings: Settings;
+      provider: Provider;
+      credential: string;
+    };
     switch (command) {
       case "load_settings":
         return settings;
@@ -60,16 +67,17 @@ beforeEach(() => {
         return;
       case "fetch_subscription_usage":
         return respondToUsage();
-      case "has_admin_key":
-        return storedKey !== null;
-      case "save_admin_key":
-        if (!input.key.startsWith("sk-ant-admin")) throw { kind: "adminKeyRejected" };
-        storedKey = input.key;
+      case "connected_providers":
+        return [...stored.keys()];
+      case "connect_provider":
+        if (!input.credential.startsWith("valid")) throw { kind: "keyRejected" };
+        stored.set(input.provider, input.credential);
         return;
-      case "delete_admin_key":
-        storedKey = null;
+      case "disconnect_provider":
+        stored.delete(input.provider);
         return;
       case "fetch_api_costs":
+        if (input.provider === failingProvider) throw { kind: "keyRejected" };
         return costs;
     }
     throw new Error(`Unexpected command ${command}`);
@@ -115,7 +123,7 @@ it("guides through the setup on first start and saves the choices", async () => 
   expect(settings).toEqual({
     setupCompleted: true,
     claudePath: null,
-    thresholds: { sessionPercent: 55.5, weeklyPercent: null, monthlyCostUsd: 10 },
+    thresholds: { sessionPercent: 55.5, weeklyPercent: null, monthlyCosts: { anthropic: 10 } },
   });
 });
 
@@ -130,28 +138,60 @@ it("rejects invalid thresholds", async () => {
   expect(byId("wizard").hidden).toBe(false);
 });
 
-it("stores only accepted admin keys and removes them again", async () => {
+it("connects each provider separately and never keeps a key on the page", async () => {
   settings.setupCompleted = false;
   await startApp();
   goToStep(3);
+  expect(byId("providers").children).toHaveLength(5);
 
-  setValue("admin-key", "sk-ant-api-wrong");
-  byId("save-admin-key").click();
-  await vi.waitFor(() => expect(text("admin-key-status")).toContain("abgelehnt"));
-  expect(storedKey).toBeNull();
+  setValue("openAi-credential", "wrong-key");
+  byId("openAi-connect").click();
+  await vi.waitFor(() => expect(text("openAi-status")).toContain("abgelehnt"));
+  expect(stored.size).toBe(0);
 
-  setValue("admin-key", "sk-ant-admin-valid");
-  byId("save-admin-key").click();
-  await vi.waitFor(() => expect(text("admin-key-status")).toContain("ist hinterlegt"));
-  expect(byId<HTMLInputElement>("admin-key").value).toBe("");
+  for (const provider of ["openAi", "mistral"]) {
+    setValue(`${provider}-credential`, "valid-key");
+    byId(`${provider}-connect`).click();
+    await vi.waitFor(() => expect(text(`${provider}-status`)).toContain("✓"));
+    expect(byId<HTMLInputElement>(`${provider}-credential`).value).toBe("");
+  }
+  expect([...stored.keys()]).toEqual(["openAi", "mistral"]);
 
-  byId("delete-admin-key").click();
-  await vi.waitFor(() => expect(text("admin-key-status")).toContain("Kein Admin-Key"));
-  expect(storedKey).toBeNull();
+  byId("mistral-disconnect").click();
+  await vi.waitFor(() => expect(text("mistral-status")).toContain("entfernt"));
+  expect([...stored.keys()]).toEqual(["openAi"]);
+
+  setValue("xai-credential", "typed-but-not-saved");
+  byId("next-step").click();
+  expect(byId<HTMLInputElement>("openAi-cost-threshold").disabled).toBe(false);
+  expect(byId<HTMLInputElement>("mistral-cost-threshold").disabled).toBe(true);
+  setValue("openAi-cost-threshold", "20");
+  byId("next-step").click();
+
+  await vi.waitFor(() => expect(byId("dashboard").hidden).toBe(false));
+  expect(settings.thresholds.monthlyCosts).toEqual({ anthropic: 10, openAi: 20 });
+  expect(byId<HTMLInputElement>("xai-credential").value).toBe("");
+  expect(JSON.stringify(settings) + JSON.stringify(localStorage)).not.toContain("valid-key");
+});
+
+it("hides keys while typing", async () => {
+  await startApp();
+  for (const provider of ["anthropic", "openAi", "mistral", "xai"]) {
+    expect(byId<HTMLInputElement>(`${provider}-credential`).type).toBe("password");
+  }
+});
+
+it("shows the other providers when one fails", async () => {
+  stored.set("anthropic", "valid-key").set("openAi", "valid-key");
+  failingProvider = "openAi";
+  await startApp();
+
+  await vi.waitFor(() => expect(text("openAi-costs")).toContain("abgelehnt"));
+  await vi.waitFor(() => expect(text("anthropic-costs")).toContain("claude-opus-5-6"));
 });
 
 it("shows usage and costs and notifies once per warning", async () => {
-  storedKey = "sk-ant-admin-valid";
+  stored.set("anthropic", "valid-key");
   await startApp();
 
   await vi.waitFor(() => expect(notifications).toHaveLength(2));
@@ -167,7 +207,7 @@ it("shows usage and costs and notifies once per warning", async () => {
 });
 
 it("shows costs even when the subscription can't be read", async () => {
-  storedKey = "sk-ant-admin-valid";
+  stored.set("anthropic", "valid-key");
   respondToUsage = () => {
     throw { kind: "claudeNotFound" };
   };

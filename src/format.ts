@@ -2,7 +2,6 @@ import type { LimitUsage } from "./backend";
 
 const compactNumber = new Intl.NumberFormat("de", { notation: "compact", maximumFractionDigits: 1 });
 const percentNumber = new Intl.NumberFormat("de", { maximumFractionDigits: 1 });
-const usdNumber = new Intl.NumberFormat("de", { style: "currency", currency: "USD" });
 const dateTime = new Intl.DateTimeFormat("de", {
   weekday: "short",
   day: "numeric",
@@ -13,7 +12,8 @@ const dateTime = new Intl.DateTimeFormat("de", {
 
 export const formatTokens = (tokens: number) => compactNumber.format(tokens);
 export const formatPercent = (percent: number) => `${percentNumber.format(percent)} %`;
-export const formatUsd = (amount: number) => usdNumber.format(amount);
+export const formatCost = (amount: number, currency: string) =>
+  new Intl.NumberFormat("de", { style: "currency", currency }).format(amount);
 export const formatDateTime = (timestamp: string | Date) => dateTime.format(new Date(timestamp));
 
 export function formatRemaining(until: string, now: Date): string {

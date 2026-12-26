@@ -3,11 +3,12 @@
 mod api_costs;
 mod credentials;
 mod error;
+mod programs;
 mod settings;
 mod subscription;
 mod transcripts;
 
-use api_costs::ApiCosts;
+use api_costs::{ApiCosts, Provider};
 use error::Error;
 use settings::Settings;
 use subscription::SubscriptionUsage;
@@ -29,29 +30,36 @@ async fn fetch_subscription_usage(claude_path: Option<String>) -> Result<Subscri
 }
 
 #[tauri::command]
-async fn has_admin_key() -> Result<bool, Error> {
-    Ok(credentials::load_admin_key().await?.is_some())
+async fn connected_providers() -> Result<Vec<Provider>, Error> {
+    let mut connected = Vec::new();
+    for provider in Provider::ALL {
+        if credentials::load(provider).await?.is_some() {
+            connected.push(provider);
+        }
+    }
+    Ok(connected)
 }
 
-/// Only stores the key once the API has accepted it.
+/// Only stores the credential once the provider has accepted it. There is deliberately no command
+/// that returns a stored credential to the frontend.
 #[tauri::command]
-async fn save_admin_key(key: String) -> Result<(), Error> {
-    let key = key.trim().to_owned();
-    api_costs::fetch_month_to_date(&key).await?;
-    credentials::store_admin_key(key).await
+async fn connect_provider(provider: Provider, credential: String) -> Result<(), Error> {
+    let credential = credential.trim().to_owned();
+    api_costs::fetch_month_to_date(provider, &credential).await?;
+    credentials::store(provider, credential).await
 }
 
 #[tauri::command]
-async fn delete_admin_key() -> Result<(), Error> {
-    credentials::delete_admin_key().await
+async fn disconnect_provider(provider: Provider) -> Result<(), Error> {
+    credentials::delete(provider).await
 }
 
 #[tauri::command]
-async fn fetch_api_costs() -> Result<ApiCosts, Error> {
-    let key = credentials::load_admin_key()
+async fn fetch_api_costs(provider: Provider) -> Result<ApiCosts, Error> {
+    let credential = credentials::load(provider)
         .await?
-        .ok_or(Error::AdminKeyMissing)?;
-    api_costs::fetch_month_to_date(&key).await
+        .ok_or(Error::KeyMissing)?;
+    api_costs::fetch_month_to_date(provider, &credential).await
 }
 
 fn main() {
@@ -62,9 +70,9 @@ fn main() {
             load_settings,
             save_settings,
             fetch_subscription_usage,
-            has_admin_key,
-            save_admin_key,
-            delete_admin_key,
+            connected_providers,
+            connect_provider,
+            disconnect_provider,
             fetch_api_costs,
         ])
         .run(tauri::generate_context!())

@@ -9,7 +9,11 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://platform.claude.com/*" },
-        { "url": "https://code.claude.com/*" }
+        { "url": "https://code.claude.com/*" },
+        { "url": "https://platform.openai.com/*" },
+        { "url": "https://docs.cloud.google.com/*" },
+        { "url": "https://docs.mistral.ai/*" },
+        { "url": "https://docs.x.ai/*" }
       ]
     }
   ]
