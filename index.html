@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Token Watcher</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main id="dashboard" hidden>
+      <header>
+        <h1>Verbrauch</h1>
+        <button id="refresh" type="button">Aktualisieren</button>
+        <button id="open-setup" type="button">Einstellungen</button>
+      </header>
+      <ul id="warnings" role="alert"></ul>
+      <section>
+        <h2>Abo</h2>
+        <p id="subscription-status" class="status"></p>
+        <div id="limits"></div>
+      </section>
+      <section>
+        <h2>API</h2>
+        <p id="api-status" class="status"></p>
+        <div id="api-costs"></div>
+      </section>
+    </main>
+
+    <main id="wizard" hidden>
+      <p id="step-counter" class="hint"></p>
+      <form id="wizard-form">
+        <section data-step>
+          <h1>Willkommen</h1>
+          <p>AI Token Watcher zeigt dir an einer Stelle:</p>
+          <ul>
+            <li><strong>Abo:</strong> wie viel Prozent deiner Claude-Limits verbraucht sind und wann sie zurückgesetzt werden</li>
+            <li><strong>API:</strong> Tokens und Kosten des laufenden Monats</li>
+          </ul>
+          <p>Die Einrichtung dauert nur kurz. Du kannst später alles über „Einstellungen“ ändern.</p>
+          <p class="hint">Alle Daten bleiben auf diesem Computer. Die App fragt nur Claude Code und die Anthropic-API ab.</p>
+        </section>
+
+        <section data-step>
+          <h1>Abo verbinden</h1>
+          <p>Die App fragt dein installiertes Claude Code nach den Limits. Du musst dich hier nicht anmelden, und die Abfrage verbraucht keine Tokens.</p>
+          <p id="claude-status" class="status"></p>
+          <button id="check-claude" type="button">Erneut prüfen</button>
+          <details>
+            <summary>Claude Code wird nicht gefunden?</summary>
+            <p>Die VS-Code-Erweiterung allein reicht nicht, du brauchst auch das Kommandozeilenprogramm.
+              <button class="link" type="button" data-url="https://code.claude.com/docs/en/setup">Installationsanleitung</button></p>
+            <p>Starte danach einmal <code>claude</code> im Terminal und melde dich mit deinem Abo an.</p>
+            <label>
+              Pfad zum Programm (nur nötig, wenn die automatische Suche scheitert)
+              <input id="claude-path" type="text" autocomplete="off" spellcheck="false" />
+            </label>
+          </details>
+        </section>
+
+        <section data-step>
+          <h1>API-Kosten verbinden</h1>
+          <p>Dafür brauchst du einen <strong>Admin-Key</strong>. Ein normaler API-Key funktioniert nicht. Nutzt du die API nicht, geh einfach weiter.</p>
+          <ol>
+            <li>Richte in der Console eine Organisation ein, falls du noch keine hast.
+              <button class="link" type="button" data-url="https://platform.claude.com/settings/organization">Organisation öffnen</button></li>
+            <li>Erstelle dort einen Admin-Key. Er beginnt mit <code>sk-ant-admin</code>.
+              <button class="link" type="button" data-url="https://platform.claude.com/docs/en/manage-claude/admin-api-keys">Anleitung öffnen</button></li>
+            <li>Füge ihn hier ein.</li>
+          </ol>
+          <label>
+            Admin-Key
+            <input id="admin-key" type="password" autocomplete="off" />
+          </label>
+          <div class="actions">
+            <button id="save-admin-key" type="button">Prüfen und speichern</button>
+            <button id="delete-admin-key" type="button">Key entfernen</button>
+          </div>
+          <p id="admin-key-status" class="status"></p>
+          <p class="hint">Der Key liegt im Schlüsselbund deines Betriebssystems. Er hat weitreichende Rechte über deine Organisation, gib ihn also nicht weiter.</p>
+        </section>
+
+        <section data-step>
+          <h1>Warnungen</h1>
+          <p>Ab diesen Werten warnt dich die App im Fenster und mit einer Benachrichtigung. Ein leeres Feld schaltet die Warnung aus.</p>
+          <label>
+            Abo, Sitzung (Prozent)
+            <input id="session-threshold" type="number" min="1" max="100" step="any" />
+          </label>
+          <label>
+            Abo, Woche (Prozent)
+            <input id="weekly-threshold" type="number" min="1" max="100" step="any" />
+          </label>
+          <label>
+            API-Kosten pro Monat (US-Dollar)
+            <input id="cost-threshold" type="number" min="0.01" step="any" />
+          </label>
+          <p class="hint">API-Kosten kommen meist innerhalb von 4, spätestens nach 24 Stunden an. Die Warnung ersetzt deshalb kein Ausgabenlimit in der Console.</p>
+        </section>
+
+        <p id="wizard-error" class="status error"></p>
+        <footer class="actions">
+          <button id="previous-step" type="button">Zurück</button>
+          <button id="next-step" class="primary" type="submit"></button>
+        </footer>
+      </form>
+    </main>
+  </body>
+</html>
